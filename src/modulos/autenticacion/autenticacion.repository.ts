@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { OracleService } from '../../base-datos/oracle/oracle.service';
 import { LoggerService } from '../../comun/logger/logger.service';
 import { PermisosPosicionRepository } from './permisos-posicion.repository';
+import { MODULOS_ADMINISTRABLES } from './permisos.constantes';
 
 interface FilaModulo {
   MODULO: string;
@@ -17,16 +18,18 @@ export class AutenticacionRepository {
 
   async obtenerModulosPorUsuario(usuario: string): Promise<string[]> {
     const directos = await this.obtenerModulosDirectos(usuario);
+    let modulos = directos;
     try {
       const heredados = await this.posiciones.obtenerPorUsuario(usuario);
-      return [...new Set([...directos, ...heredados.map((permiso) => permiso.modulo)])];
+      modulos = [...directos, ...heredados.map((permiso) => permiso.modulo)];
     } catch {
       this.logger.advertencia(
         'No se pudieron consultar permisos por posición; solo se reconocen los permisos individuales.',
         { usuario },
       );
-      return directos;
     }
+    const permitidos = new Set<string>(MODULOS_ADMINISTRABLES.map(({ clave }) => clave));
+    return [...new Set(modulos.filter((modulo) => permitidos.has(modulo)))];
   }
 
   async obtenerModulosDirectos(usuario: string): Promise<string[]> {

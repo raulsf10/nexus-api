@@ -29,7 +29,7 @@ export class AutenticacionService {
       this.logger.autenticacion('Login fallido: usuario no autorizado', usuario);
       throw new ExcepcionNegocio(
         CodigosError.NO_AUTORIZADO,
-        'Usuario no autorizado para este sistema.',
+        'No tienes permisos para acceder a Nexus. Solicita acceso al administrador.',
         403,
       );
     }

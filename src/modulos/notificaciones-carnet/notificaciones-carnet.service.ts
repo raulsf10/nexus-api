@@ -32,7 +32,6 @@ interface GrupoCambioCorreo {
 @Injectable()
 export class NotificacionesCarnetService implements OnModuleInit, OnModuleDestroy {
   private transporte?: nodemailer.Transporter;
-  private smtpVerificado = false;
   private temporizador?: ReturnType<typeof setInterval>;
   private procesando = false;
   private cerrando = false;
@@ -80,12 +79,10 @@ export class NotificacionesCarnetService implements OnModuleInit, OnModuleDestro
           cfg.usuario.trim().length > 0 ? { user: cfg.usuario, pass: cfg.contrasena } : undefined,
       });
       await this.transporte.verify();
-      this.smtpVerificado = true;
       this.logger.info('Servicio SMTP de avisos de CARNET verificado.');
     } catch (error) {
-      this.smtpVerificado = false;
       this.logger.advertencia('No se pudo verificar el servicio SMTP de avisos de CARNET.', {
-        error: (error as Error).message,
+        error: this.describirErrorCorreo(error),
       });
     }
   }
@@ -204,7 +201,7 @@ export class NotificacionesCarnetService implements OnModuleInit, OnModuleDestro
       cambios = cambios.filter((cambio) => cambio.tipo !== 'asignacion');
       if (!cambios.length) return;
     }
-    if (!this.transporte || !this.smtpVerificado) {
+    if (!this.transporte) {
       this.logger.advertencia('Avisos de correo de CARNET omitidos: SMTP no disponible.', {
         cambios: cambios.length,
       });
@@ -242,7 +239,7 @@ export class NotificacionesCarnetService implements OnModuleInit, OnModuleDestro
           idPosicion: grupo.idPosicion,
           tipo: grupo.tipo,
           informes: grupo.idInformes.length,
-          error: (error as Error).message,
+          error: this.describirErrorCorreo(error),
         });
       }
     }
@@ -465,15 +462,19 @@ export class NotificacionesCarnetService implements OnModuleInit, OnModuleDestro
             idPosicion: aviso.idPosicion,
             enviado,
           });
-        } catch {
+        } catch (error) {
+          const detalle = this.describirErrorCorreo(error);
           await this.programadas.reintentar(
             aviso,
             aviso.estado === 'ACTIVACION'
               ? 'Correo final confirmado; falta completar la activación o sincronizar su espejo. Se reintentará sin reenviar el correo.'
-              : 'No se completó el envío o su confirmación. Se reintentará automáticamente en 5 minutos.',
+              : `${detalle} Se reintentará automáticamente en 5 minutos.`,
           );
           this.logger.advertencia('Aviso CARNET pendiente de reintento.', {
             idAviso: aviso.idAviso,
+            etapa: aviso.estado,
+            idPosicion: aviso.idPosicion,
+            error: detalle,
           });
         }
       }
@@ -492,6 +493,26 @@ export class NotificacionesCarnetService implements OnModuleInit, OnModuleDestro
       aviso,
       cantidad ? separarCorreos(aviso.destinatarioFinal ?? '') : [],
     );
+  }
+
+  private describirErrorCorreo(error: unknown): string {
+    const datos = error as { code?: unknown; responseCode?: unknown } | null;
+    if (datos?.code === 'EAUTH' || datos?.responseCode === 535) {
+      return 'SMTP rechazó las credenciales. Revisa SMTP_USUARIO y SMTP_PASSWORD.';
+    }
+    if (datos?.code === 'ETIMEDOUT' || datos?.code === 'ECONNECTION') {
+      return 'No se pudo conectar con SMTP. Revisa la red, el servidor y el puerto.';
+    }
+    let mensaje =
+      error instanceof Error ? error.message : 'No se completó el envío o su confirmación.';
+    const cfg = this.configuracion.obtenerCorreoNotificaciones();
+    for (const secreto of [
+      cfg.contrasena,
+      cfg.contrasena && Buffer.from(cfg.contrasena).toString('base64'),
+    ]) {
+      if (secreto) mensaje = mensaje.split(secreto).join('[REDACTADO]');
+    }
+    return mensaje.replace(/[\r\n]+/g, ' ').slice(0, 400);
   }
 
   private agrupar(cambios: CambioCarnetCorreo[]): GrupoCambioCorreo[] {
