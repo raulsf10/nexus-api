@@ -8,6 +8,7 @@ import { GuardarConfiguracionSlaDto } from './dto/guardar-configuracion-sla.dto'
 import { GuardarSlaInformeDto } from './dto/guardar-sla-informe.dto';
 import { InformesRepository } from '../informes/informes.repository';
 import { mensajeAsignacionPredeterminado } from './plantilla-carnet';
+import { MensajesAutomaticosService } from './mensajes-automaticos.service';
 
 @Injectable()
 export class ConfiguracionSlaService implements OnModuleInit {
@@ -21,6 +22,7 @@ export class ConfiguracionSlaService implements OnModuleInit {
     private readonly configuracion: ConfiguracionService,
     private readonly logger: LoggerService,
     private readonly informes: InformesRepository,
+    private readonly mensajes: MensajesAutomaticosService,
   ) {}
 
   obtenerOrigen(): 'entorno' | 'base-datos' {
@@ -88,6 +90,7 @@ export class ConfiguracionSlaService implements OnModuleInit {
   async consultar() {
     await this.actualizarEfectiva();
     const cfg = this.configuracion.obtenerCorreoNotificaciones();
+    const { asignacion } = await this.mensajes.paraEnvio();
     const nombres = new Map(
       (await this.informes.obtenerPorIds(cfg.reglasSla.map((regla) => regla.idInforme))).map(
         (informe) => [informe.skVeo, informe.nombre],
@@ -102,7 +105,7 @@ export class ConfiguracionSlaService implements OnModuleInit {
       informesDisponibles: this.informesDisponibles,
       reglas: cfg.reglasSla
         .map((regla) => {
-          const predeterminado = mensajeAsignacionPredeterminado(regla.idInforme);
+          const predeterminado = mensajeAsignacionPredeterminado(regla.idInforme, asignacion);
           const mensaje = regla.mensajeUsuario?.trim() || predeterminado;
           return {
             ...regla,

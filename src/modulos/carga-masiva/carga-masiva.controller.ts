@@ -83,7 +83,7 @@ export class CargaMasivaController {
   }
 
   @Post('validar')
-  @RequiereModulo('Carga Masiva Carnet')
+  @RequiereModulo(['Carga Masiva Carnet', 'Solicitudes Carnet'])
   @HttpCode(HttpStatus.OK)
   @ApiConsumes('multipart/form-data')
   @ApiOperation({ summary: 'Parsea y valida el Excel fila por fila sin persistir nada.' })
@@ -112,7 +112,7 @@ export class CargaMasivaController {
   }
 
   @Post('revalidar')
-  @RequiereModulo('Carga Masiva Carnet')
+  @RequiereModulo(['Carga Masiva Carnet', 'Solicitudes Carnet'])
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Re-valida filas corregidas manualmente en la vista previa.' })
   async revalidar(@Body() dto: LoteFilasDto): Promise<ResultadoValidacion> {

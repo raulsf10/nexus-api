@@ -11,6 +11,7 @@ import { HistorialCarnetModule } from '../historial-carnet/historial-carnet.modu
 import { CorreosPersonalizadosService } from './correos-personalizados.service';
 import { ConfiguracionSlaService } from './configuracion-sla.service';
 import { ConfiguracionSlaController } from './configuracion-sla.controller';
+import { MensajesAutomaticosService } from './mensajes-automaticos.service';
 import { ExcepcionesNotificacionesService } from './excepciones-notificaciones.service';
 import { ExcepcionesNotificacionesController } from './excepciones-notificaciones.controller';
 
@@ -22,6 +23,7 @@ import { ExcepcionesNotificacionesController } from './excepciones-notificacione
     ExcepcionesNotificacionesController,
   ],
   providers: [
+    MensajesAutomaticosService,
     ExcepcionesNotificacionesService,
     ConfiguracionSlaService,
     CorreosPersonalizadosService,

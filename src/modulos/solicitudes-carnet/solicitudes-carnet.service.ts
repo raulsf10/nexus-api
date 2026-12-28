@@ -327,13 +327,14 @@ export class SolicitudesCarnetService {
         400,
       );
     }
-    const resultado = await this.cargaMasiva.validarArchivo(operacion, archivo.buffer, false);
-    if (resultado.filasConError > 0) {
+    // Releer la versión enviada y comprobar también cambios ocurridos desde la vista previa.
+    const resultado = await this.cargaMasiva.validarArchivo(operacion, archivo.buffer);
+    if (resultado.filasConError > 0 || resultado.filasSinCambios > 0) {
       const errores = resultado.filas
-        .filter((fila) => fila.estado === 'error')
-        .map(
-          (fila) => `Fila ${fila.fila}: ${fila.errores.map((error) => error.mensaje).join(' ')}`,
-        );
+        .filter((fila) => fila.estado === 'error' || fila.estado === 'sin_cambios')
+        .map((fila) => fila.estado === 'sin_cambios'
+          ? `Fila ${fila.fila}: los datos ya coinciden. Vuelve a validar la plantilla.`
+          : `Fila ${fila.fila}: ${fila.errores.map((error) => error.mensaje).join(' ')}`);
       throw new ExcepcionNegocio(
         CodigosError.ARCHIVO_INVALIDO,
         'Revisa los datos de la plantilla.',

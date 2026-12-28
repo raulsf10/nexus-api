@@ -271,14 +271,16 @@ export class CargaMasivaService {
           f.idInforme,
           ejecutor,
         );
-        await this.carnetOracle.actualizarEstatusInstalacion(
-          f.idPosicion,
-          f.idInforme,
-          f.estatusInstalacion,
-          ejecutor,
-        );
-        plan.cambioEstatus = anterior !== f.estatusInstalacion;
-        if (plan.cambioEstatus && !plan.insertar) plan.mensaje = 'Actualizado.';
+        plan.cambioEstatus = normalizarEstatusInstalacion(anterior) !== f.estatusInstalacion;
+        if (plan.cambioEstatus) {
+          await this.carnetOracle.actualizarEstatusInstalacion(
+            f.idPosicion,
+            f.idInforme,
+            f.estatusInstalacion,
+            ejecutor,
+          );
+          if (!plan.insertar) plan.mensaje = 'Actualizado.';
+        }
       }
     }
     return planes;
@@ -546,6 +548,7 @@ export class CargaMasivaService {
       totalFilas: filas.length,
       filasValidas: filas.filter((f) => f.estado === 'valido').length,
       filasInformativas,
+      filasSinCambios: filas.filter((f) => f.estado === 'sin_cambios').length,
       filasConError,
       filas,
     };
@@ -674,9 +677,11 @@ export class CargaMasivaService {
       }
     }
 
-    // El estado de asignación solo tiene sentido si posición e informe existen.
+    let sinCambios = false;
+    // No duplicar lecturas de Oracle para pares repetidos ni anunciar cambios en filas inválidas.
     if (
       validarRelacion &&
+      errores.length === 0 &&
       nombrePosicion !== null &&
       nombreInforme !== null &&
       idPosicion !== null &&
@@ -684,21 +689,24 @@ export class CargaMasivaService {
     ) {
       const asignacion = await this.obtenerAsignacion(idPosicion, idInforme, contexto);
       if (operacion === OperacionCarga.ASIGNACION && asignacion !== null) {
-        const reactivar = asignacion.activo === 0;
+        const reactivar = asignacion.activo === 0 &&
+          !(await this.sla.estaPendiente(idPosicion, idInforme));
         const cambiaFrecuencia =
           frecuenciaCanonica !== null &&
           !this.mismaFrecuencia(frecuenciaCanonica, asignacion.frecuencia);
 
-        // Ya existe: si está desactivado y/o cambia la frecuencia es un aviso
-        // (informativo) porque al procesar se reactiva/actualiza. Si no cambia
-        // nada, sigue siendo un duplicado (error).
+        const estatusActual = estatusCanonico === null
+          ? null
+          : normalizarEstatusInstalacion(
+              await this.carnetOracle.obtenerEstatusInstalacion(idPosicion, idInforme),
+            );
+        const cambiaEstatus = estatusCanonico !== null && estatusCanonico !== estatusActual;
+        sinCambios = !reactivar && !cambiaFrecuencia && !cambiaEstatus;
         if (reactivar) {
           errores.push({
             campo: 'general',
             codigo: CodigoErrorFila.REACTIVACION,
-            mensaje: `Está desactivado; al procesar se revisará su reactivación (respetando cualquier SLA pendiente)${
-              cambiaFrecuencia ? ' y se ajustará la frecuencia' : ''
-            }.`,
+            mensaje: 'Se reactivará la asignación de acuerdo con el SLA del informe.',
           });
         }
         if (cambiaFrecuencia) {
@@ -708,18 +716,11 @@ export class CargaMasivaService {
             mensaje: `Ya está asignado con frecuencia "${asignacion.frecuencia ?? 'sin definir'}"; al procesar se actualizará a "${frecuenciaCanonica}".`,
           });
         }
-        if (estatusCanonico !== null) {
+        if (cambiaEstatus) {
           errores.push({
             campo: 'estatusInstalacion',
             codigo: CodigoErrorFila.CAMBIO_ESTATUS,
-            mensaje: 'Se guardará el estatus indicado.',
-          });
-        }
-        if (!reactivar && !cambiaFrecuencia && estatusCanonico === null) {
-          errores.push({
-            campo: 'general',
-            codigo: CodigoErrorFila.YA_ASIGNADO,
-            mensaje: `La posición ${idPosicion} ya tiene asignado el informe ${idInforme}.`,
+            mensaje: `El estatus cambiará de "${estatusActual ?? 'sin definir'}" a "${estatusCanonico}".`,
           });
         }
       }
@@ -738,6 +739,7 @@ export class CargaMasivaService {
     const bloqueantes = errores.filter((e) => !CODIGOS_INFORMATIVOS.has(e.codigo));
     let estado: FilaValidada['estado'];
     if (bloqueantes.length > 0) estado = 'error';
+    else if (sinCambios) estado = 'sin_cambios';
     else if (errores.length > 0) estado = 'informativo';
     else estado = 'valido';
 

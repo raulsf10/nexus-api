@@ -27,5 +27,6 @@ db
 db/*
 !db/mensajes_configuracion_sla.sql
 !db/inicializar_mensajes_sla.sql
+!db/mensajes_automaticos_carnet.sql
 deploy
 docs

@@ -371,6 +371,8 @@ export class SolicitudesCarnetRepository {
       }
       const todosAprobados = filasAprobadas.length === idsPendientes.size;
       const estadoFinal = todosAprobados ? EstadoSolicitudCarnet.APROBADA : estado;
+      // La versión conserva el resultado de la revisión. Cualquier aprobación cierra el folio.
+      const cerrar = filasAprobadas.length > 0;
 
       for (const idFila of filasAprobadas) {
         const ajuste = ajustes.find((fila) => fila.idFila === idFila);
@@ -447,10 +449,7 @@ export class SolicitudesCarnetRepository {
         UPDATE ${TABLA_SOLICITUD}
         SET estado = @estado,
             fecha_cierre = CASE WHEN @cerrar = 1 THEN SYSDATETIME() ELSE NULL END,
-            fecha_limite_aceptacion = CASE WHEN @parcial = 1 THEN
-              DATEADD(day, CASE (DATEDIFF(day, '19000101', SYSDATETIME()) % 7)
-                WHEN 0 THEN 3 WHEN 1 THEN 3 WHEN 2 THEN 5 WHEN 3 THEN 5
-                WHEN 4 THEN 5 WHEN 5 THEN 4 ELSE 3 END, SYSDATETIME()) ELSE NULL END,
+            fecha_limite_aceptacion = NULL,
             usuario_cierre = CASE WHEN @cerrar = 1 THEN @usuarioRevisor ELSE NULL END,
             motivo_cierre = CASE WHEN @cerrar = 1 THEN 'REVISION' ELSE NULL END
         WHERE id_solicitud = @idSolicitud
@@ -458,9 +457,8 @@ export class SolicitudesCarnetRepository {
         {
           idSolicitud,
           usuarioRevisor,
-          estado: todosAprobados ? EstadoSolicitudCarnet.CERRADA : estadoFinal,
-          cerrar: todosAprobados ? 1 : 0,
-          parcial: estadoFinal === EstadoSolicitudCarnet.APROBADA_PARCIAL ? 1 : 0,
+          estado: cerrar ? EstadoSolicitudCarnet.CERRADA : estadoFinal,
+          cerrar: cerrar ? 1 : 0,
         },
       );
       await aplicarCambios();

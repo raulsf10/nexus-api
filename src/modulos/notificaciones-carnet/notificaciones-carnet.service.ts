@@ -17,6 +17,8 @@ import { SlaCarnetService } from './sla-carnet.service';
 import { ServiceUnavailableException } from '@nestjs/common';
 import { asuntoCarnet, htmlCarnet, textoCarnet } from './plantilla-carnet';
 import { DatosPlantillaCarnet } from './interfaces/datos-plantilla-carnet.interface';
+import { MensajesAutomaticos } from './interfaces/mensajes-automaticos.interface';
+import { MensajesAutomaticosService } from './mensajes-automaticos.service';
 import { ConfiguracionSlaService } from './configuracion-sla.service';
 import { ExcepcionesNotificacionesService } from './excepciones-notificaciones.service';
 
@@ -45,6 +47,7 @@ export class NotificacionesCarnetService implements OnModuleInit, OnModuleDestro
     private readonly sla: SlaCarnetService,
     private readonly configuracionSla: ConfiguracionSlaService,
     private readonly excepciones: ExcepcionesNotificacionesService,
+    private readonly mensajesAutomaticos: MensajesAutomaticosService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -68,6 +71,10 @@ export class NotificacionesCarnetService implements OnModuleInit, OnModuleDestro
 
     try {
       this.transporte = nodemailer.createTransport({
+        // Reutilizar una sesión evita iniciar sesión por cada posición del lote.
+        pool: true,
+        maxConnections: 1,
+        maxMessages: 100,
         host: cfg.host,
         port: cfg.puerto,
         secure: cfg.puerto === 465,
@@ -214,6 +221,8 @@ export class NotificacionesCarnetService implements OnModuleInit, OnModuleDestro
       return;
     }
 
+    // Todas las posiciones de la carga usan la misma versión de los textos.
+    const mensajes = await this.mensajesAutomaticos.paraEnvio();
     for (const grupo of this.agrupar(cambios)) {
       try {
         const destinatarios = await this.resolverDestinatarios(grupo.idPosicion, cfg);
@@ -222,12 +231,15 @@ export class NotificacionesCarnetService implements OnModuleInit, OnModuleDestro
             'Aviso de correo de CARNET omitido: no hay destinatarios válidos.',
             {
               idPosicion: grupo.idPosicion,
+              idInformes: grupo.idInformes,
+              tipo: grupo.tipo,
+              origen: grupo.origen,
             },
           );
           continue;
         }
 
-        if (!(await this.enviarGrupo(grupo, destinatarios))) continue;
+        if (!(await this.enviarGrupo(grupo, destinatarios, mensajes))) continue;
         this.logger.info('Aviso de correo de CARNET enviado.', {
           idPosicion: grupo.idPosicion,
           tipo: grupo.tipo,
@@ -239,6 +251,8 @@ export class NotificacionesCarnetService implements OnModuleInit, OnModuleDestro
           idPosicion: grupo.idPosicion,
           tipo: grupo.tipo,
           informes: grupo.idInformes.length,
+          idInformes: grupo.idInformes,
+          origen: grupo.origen,
           error: this.describirErrorCorreo(error),
         });
       }
@@ -248,6 +262,7 @@ export class NotificacionesCarnetService implements OnModuleInit, OnModuleDestro
   private async enviarGrupo(
     grupo: GrupoCambioCorreo,
     destinatarios: string[],
+    textos: MensajesAutomaticos | undefined,
     aviso?: AvisoProgramadoCarnet,
   ): Promise<boolean> {
     if (aviso) await this.sla.liberarExcluidos(aviso);
@@ -325,6 +340,7 @@ export class NotificacionesCarnetService implements OnModuleInit, OnModuleDestro
       usuarioAsignado,
       numeroEmpleado,
       mensajeInicial: previo ? cfg.mensajeInicial : null,
+      mensajes: textos,
       informes: informes.map((informe) => {
         const asignacion = porInforme.get(informe.idInforme);
         const frecuencia = grupo.cambiosFrecuencia?.get(informe.idInforme);
@@ -373,6 +389,7 @@ export class NotificacionesCarnetService implements OnModuleInit, OnModuleDestro
         );
         return;
       }
+      let textos: MensajesAutomaticos | undefined;
       for (let procesados = 0; procesados < 20 && !this.cerrando; procesados++) {
         const aviso = await this.programadas.tomarPendiente();
         if (!aviso) break;
@@ -430,6 +447,9 @@ export class NotificacionesCarnetService implements OnModuleInit, OnModuleDestro
             );
             continue;
           }
+          if (aviso.estado === 'USUARIO' || aviso.estado === 'USUARIO_SLA') {
+            textos ??= await this.mensajesAutomaticos.paraEnvio();
+          }
           const enviado = await this.enviarGrupo(
             {
               idPosicion: aviso.idPosicion,
@@ -439,6 +459,7 @@ export class NotificacionesCarnetService implements OnModuleInit, OnModuleDestro
               idInformes,
             },
             destinatarios,
+            textos,
             aviso,
           );
           if (!enviado) {
@@ -496,15 +517,36 @@ export class NotificacionesCarnetService implements OnModuleInit, OnModuleDestro
   }
 
   private describirErrorCorreo(error: unknown): string {
-    const datos = error as { code?: unknown; responseCode?: unknown } | null;
+    const datos = error as {
+      code?: unknown;
+      responseCode?: unknown;
+      command?: unknown;
+      response?: unknown;
+      message?: unknown;
+    } | null;
+    let descripcion = 'No se completó el envío o su confirmación.';
     if (datos?.code === 'EAUTH' || datos?.responseCode === 535) {
-      return 'SMTP rechazó las credenciales. Revisa SMTP_USUARIO y SMTP_PASSWORD.';
+      descripcion =
+        typeof datos?.responseCode === 'number' &&
+        datos.responseCode >= 400 &&
+        datos.responseCode < 500
+          ? 'SMTP rechazó temporalmente la autenticación.'
+          : 'SMTP rechazó la autenticación; revisa la respuesta del proveedor.';
+    } else if (datos?.code === 'ETIMEDOUT' || datos?.code === 'ECONNECTION') {
+      descripcion = 'No se pudo conectar con SMTP. Revisa la red, el servidor y el puerto.';
     }
-    if (datos?.code === 'ETIMEDOUT' || datos?.code === 'ECONNECTION') {
-      return 'No se pudo conectar con SMTP. Revisa la red, el servidor y el puerto.';
+    // EAUTH también puede ser una limitación temporal (p. ej. SMTP 454),
+    // no necesariamente una contraseña incorrecta. Conservar el detalle real.
+    const detalles = [descripcion];
+    if (typeof datos?.code === 'string') detalles.push(`codigo=${datos.code}`);
+    if (typeof datos?.responseCode === 'number') detalles.push(`smtp=${datos.responseCode}`);
+    if (typeof datos?.command === 'string') {
+      const comando = datos.command.match(/^[A-Z]+(?:\s+(?:PLAIN|LOGIN|XOAUTH2))?/)?.[0];
+      if (comando) detalles.push(`comando=${comando}`);
     }
-    let mensaje =
-      error instanceof Error ? error.message : 'No se completó el envío o su confirmación.';
+    if (typeof datos?.response === 'string') detalles.push(datos.response);
+    else if (typeof datos?.message === 'string') detalles.push(datos.message);
+    let mensaje = detalles.join(' ');
     const cfg = this.configuracion.obtenerCorreoNotificaciones();
     for (const secreto of [
       cfg.contrasena,

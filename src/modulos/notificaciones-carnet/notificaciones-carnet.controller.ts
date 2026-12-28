@@ -5,6 +5,8 @@ import { CodigosError } from '../../comun/enums/codigos-error.enum';
 import { ExcepcionNegocio } from '../../comun/excepciones/excepcion-negocio';
 import { ConfiguracionService } from '../../configuracion/configuracion.service';
 import { ConfiguracionSlaService } from './configuracion-sla.service';
+import { MensajesAutomaticosService } from './mensajes-automaticos.service';
+import { GuardarMensajesAutomaticosDto } from './dto/guardar-mensajes-automaticos.dto';
 import { RequiereModuloGuard } from '../autenticacion/guardias/requiere-modulo.guard';
 import { ConsultarAvisosDto } from './dto/guardar-regla-correo.dto';
 import { NotificacionesProgramadasRepository } from './notificaciones-programadas.repository';
@@ -27,7 +29,23 @@ export class NotificacionesCarnetController {
     private readonly configuracion: ConfiguracionService,
     private readonly personalizados: CorreosPersonalizadosService,
     private readonly configuracionSla: ConfiguracionSlaService,
+    private readonly mensajes: MensajesAutomaticosService,
   ) {}
+
+  @Get('mensajes-automaticos')
+  @ApiOperation({ summary: 'Consulta los mensajes automáticos de los movimientos de CARNET.' })
+  consultarMensajes() {
+    return this.mensajes.consultar();
+  }
+
+  @Put('mensajes-automaticos')
+  @ApiOperation({ summary: 'Actualiza los mensajes de asignación, baja y cambio de frecuencia.' })
+  guardarMensajes(
+    @Body() dto: GuardarMensajesAutomaticosDto,
+    @UsuarioActual() usuario: UsuarioJwtInterface,
+  ) {
+    return this.mensajes.guardar(dto, usuario.usuario);
+  }
 
   @Get('destinatarios')
   @ApiOperation({

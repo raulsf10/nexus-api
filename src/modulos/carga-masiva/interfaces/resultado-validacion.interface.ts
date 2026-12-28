@@ -1,7 +1,7 @@
 import { CodigoErrorFila } from '../enums/codigo-error-fila.enum';
 import { OperacionCarga } from '../enums/operacion-carga.enum';
 
-export type EstadoFila = 'valido' | 'error' | 'informativo';
+export type EstadoFila = 'valido' | 'error' | 'informativo' | 'sin_cambios';
 
 export type CampoFila =
   | 'idPosicion'
@@ -33,6 +33,7 @@ export interface ResultadoValidacion {
   totalFilas: number;
   filasValidas: number;
   filasInformativas: number;
+  filasSinCambios: number;
   filasConError: number;
   filas: FilaValidada[];
 }

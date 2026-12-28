@@ -11,7 +11,7 @@ export class RequiereModuloGuard implements CanActivate {
   constructor(private readonly reflector: Reflector) {}
 
   canActivate(context: ExecutionContext): boolean {
-    const moduloRequerido = this.reflector.getAllAndOverride<string | undefined>(
+    const moduloRequerido = this.reflector.getAllAndOverride<string | readonly string[] | undefined>(
       CLAVE_REQUIERE_MODULO,
       [context.getHandler(), context.getClass()],
     );
@@ -24,10 +24,11 @@ export class RequiereModuloGuard implements CanActivate {
     if (!usuario) {
       throw new ExcepcionNegocio(CodigosError.NO_AUTENTICADO, 'Sesión requerida.', 401);
     }
-    if (!usuario.modulos.includes(moduloRequerido)) {
+    const opciones = typeof moduloRequerido === 'string' ? [moduloRequerido] : moduloRequerido;
+    if (!opciones.some((modulo) => usuario.modulos.includes(modulo))) {
       throw new ExcepcionNegocio(
         CodigosError.NO_AUTORIZADO,
-        `No tiene acceso al módulo: ${moduloRequerido}`,
+        `No tiene acceso al módulo: ${opciones.join(' o ')}`,
         403,
       );
     }

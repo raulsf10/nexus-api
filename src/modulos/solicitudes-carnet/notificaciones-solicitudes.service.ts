@@ -84,7 +84,7 @@ export class NotificacionesSolicitudesService {
         reabierta: 'Solicitud reabierta',
         'nueva-version': 'Nueva versión de solicitud',
         aprobada: 'Solicitud aprobada',
-        parcial: 'Solicitud aprobada parcialmente',
+        parcial: 'Solicitud aprobada parcialmente y cerrada',
         rechazada: 'Solicitud rechazada',
       };
       const asunto = `${titulos[datos.evento]} #${datos.idSolicitud} | Carnet`;

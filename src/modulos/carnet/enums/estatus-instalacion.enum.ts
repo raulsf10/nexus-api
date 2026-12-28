@@ -7,6 +7,7 @@ export function normalizarEstatusInstalacion(valor: unknown): EstatusInstalacion
   if (typeof valor !== 'string') return null;
   const texto = valor
     .trim()
+    .replace(/\s+/g, ' ')
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toUpperCase();

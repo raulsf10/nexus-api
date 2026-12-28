@@ -20,7 +20,9 @@ export class LogEscrituraInterceptor implements NestInterceptor {
 
     const ruta = peticion.url;
     const usuario = peticion.user?.usuario;
-    const payload = ruta.split('?')[0].endsWith('/notificaciones-carnet/personalizados')
+    const contieneCorreo =
+      /\/notificaciones-carnet\/(personalizados|mensajes-automaticos)\/?$/.test(ruta.split('?')[0]);
+    const payload = contieneCorreo
       ? undefined
       : ((peticion.body ?? undefined) as Record<string, unknown> | undefined);
 

@@ -1,4 +1,5 @@
 import { DatosPlantillaCarnet } from './interfaces/datos-plantilla-carnet.interface';
+import { MensajesAutomaticos } from './interfaces/mensajes-automaticos.interface';
 
 const ENCABEZADO = 'SUKARNE | CENTRAL DE INFORMACIÓN';
 const MENSAJE_ASIGNACION =
@@ -6,8 +7,12 @@ const MENSAJE_ASIGNACION =
 const PDIS_INFORMATIVOS = new Set([44322, 44257, 44516]);
 const MENSAJE_INFORMATIVO =
   'Se te ha asignado un PDI informativo, por lo que no aplicará ningún cobro por nivel de uso ni afectación en tus indicadores';
-const MENSAJE_BAJA =
-  'Se realizó la baja de informe(s) a tu usuario por solicitud de tu centralizador o dueño de proceso. Si tienes dudas, favor de contactar a tu centralizador o dueño de proceso correspondiente.';
+export const MENSAJES_PREDETERMINADOS: Readonly<MensajesAutomaticos> = {
+  asignacion: MENSAJE_ASIGNACION,
+  baja: 'Se dio de baja informe(s) en tu usuario. Este ajuste se realizó a solicitud de tu centralizador o dueño de procesos, con quien puedes revisar cualquier duda.',
+  frecuencia:
+    'La frecuencia de informe(s) cambió de {frecuenciaAnterior} a {frecuenciaNueva}. Este ajuste se realizó a solicitud de tu centralizador o dueño de procesos, con quien puedes revisar cualquier duda.',
+};
 
 interface SeccionPlantilla {
   introduccion: string[];
@@ -16,8 +21,11 @@ interface SeccionPlantilla {
   mensaje: string | null;
 }
 
-export function mensajeAsignacionPredeterminado(idInforme: number): string {
-  return PDIS_INFORMATIVOS.has(idInforme) ? MENSAJE_INFORMATIVO : MENSAJE_ASIGNACION;
+export function mensajeAsignacionPredeterminado(
+  idInforme: number,
+  asignacion = MENSAJE_ASIGNACION,
+): string {
+  return PDIS_INFORMATIVOS.has(idInforme) ? MENSAJE_INFORMATIVO : asignacion;
 }
 
 export function asuntoCarnet(datos: DatosPlantillaCarnet): string {
@@ -95,7 +103,8 @@ function obtenerSecciones(datos: DatosPlantillaCarnet): SeccionPlantilla[] {
       const grupos = new Map<string, DatosPlantillaCarnet['informes']>();
       for (const informe of informes) {
         const mensaje =
-          informe.mensajeUsuario?.trim() || mensajeAsignacionPredeterminado(informe.idInforme);
+          informe.mensajeUsuario?.trim() ||
+          mensajeAsignacionPredeterminado(informe.idInforme, datos.mensajes?.asignacion);
         const grupo = grupos.get(mensaje) ?? [];
         grupo.push(informe);
         grupos.set(mensaje, grupo);
@@ -107,7 +116,9 @@ function obtenerSecciones(datos: DatosPlantillaCarnet): SeccionPlantilla[] {
   }
   return seccionInformes(
     datos,
-    datos.tipo === 'eliminacion' ? MENSAJE_BAJA : datos.mensajeInicial?.trim() || null,
+    datos.tipo === 'eliminacion'
+      ? (datos.mensajes ?? MENSAJES_PREDETERMINADOS).baja
+      : datos.mensajeInicial?.trim() || null,
   );
 }
 
@@ -167,7 +178,10 @@ function seccionesFrecuencia(datos: DatosPlantillaCarnet): SeccionPlantilla[] {
       nombreInforme(informe),
       `${grupo.anterior} → ${grupo.actual}`,
     ]),
-    mensaje: `La frecuencia de informe(s) cambió de ${grupo.anterior} a ${grupo.actual} por solicitud de tu centralizador o dueño de procesos. Si tienes dudas sobre el cambio, favor de comunicarte con tu centralizador o dueño de procesos correspondiente.`,
+    mensaje: (datos.mensajes ?? MENSAJES_PREDETERMINADOS).frecuencia.replace(
+      /\{frecuencia(Anterior|Nueva)\}/g,
+      (_, variable: string) => (variable === 'Anterior' ? grupo.anterior : grupo.actual),
+    ),
   }));
 }
 
