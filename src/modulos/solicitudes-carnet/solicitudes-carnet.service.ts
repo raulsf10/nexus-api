@@ -19,7 +19,7 @@ import {
   MODULO_SEGUIMIENTO_SOLICITUDES_CARNET,
   MODULO_SOLICITUDES_CARNET,
 } from './solicitudes-carnet.constantes';
-import { EstadoSolicitudCarnet } from './enums/estado-solicitud-carnet.enum';
+import { EstadoFilaSolicitudCarnet, EstadoSolicitudCarnet } from './enums/estado-solicitud-carnet.enum';
 import {
   ArchivoSolicitudCarnetEntidad,
   DatosArchivosSolicitud,
@@ -140,6 +140,21 @@ export class SolicitudesCarnetService {
       );
     }
     const filas = await this.validarArchivoSolicitud(archivoSolicitud, solicitud.operacion);
+    // Una corrección puede cambiar los identificadores o sustituir el Excel completo.
+    const aplicadas = new Set(
+      solicitud.versiones.flatMap((version) => version.filas
+        .filter((fila) => fila.estado === EstadoFilaSolicitudCarnet.APROBADA)
+        .map((fila) => `${fila.idPosicion}:${fila.idInforme}`)),
+    );
+    const repetidas = filas.filter((fila) => aplicadas.has(`${fila.idPosicion}:${fila.idInforme}`));
+    if (repetidas.length) {
+      throw new ExcepcionNegocio(
+        CodigosError.ARCHIVO_INVALIDO,
+        'La nueva versión incluye movimientos ya aprobados en este folio.',
+        400,
+        { errores: repetidas.map((fila) => `Fila ${fila.numeroFila}: el movimiento ya fue aprobado.`) },
+      );
+    }
     const resultado = await this.repositorio.crearNuevaVersion(
       idSolicitud,
       usuario.usuario,
@@ -307,7 +322,7 @@ export class SolicitudesCarnetService {
   async aceptarParcial(idSolicitud: number, usuario: UsuarioJwtInterface) {
     this.verificarModulo(usuario, MODULO_SOLICITUDES_CARNET);
     await this.repositorio.aceptarParcial(idSolicitud, usuario.usuario);
-    return { estado: EstadoSolicitudCarnet.APROBADA };
+    return { estado: EstadoSolicitudCarnet.CERRADA };
   }
 
   async cerrar(idSolicitud: number, usuario: UsuarioJwtInterface) {

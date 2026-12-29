@@ -369,10 +369,9 @@ export class SolicitudesCarnetRepository {
       if (filasAprobadas.some((id) => !idsPendientes.has(id))) {
         throw new ExcepcionNegocio(CodigosError.VALIDACION, 'La selección ya no es válida.', 409);
       }
+      // Si quedan filas sin aprobar, solo el solicitante decide si reenvía o acepta.
       const todosAprobados = filasAprobadas.length === idsPendientes.size;
       const estadoFinal = todosAprobados ? EstadoSolicitudCarnet.APROBADA : estado;
-      // La versión conserva el resultado de la revisión. Cualquier aprobación cierra el folio.
-      const cerrar = filasAprobadas.length > 0;
 
       for (const idFila of filasAprobadas) {
         const ajuste = ajustes.find((fila) => fila.idFila === idFila);
@@ -457,8 +456,8 @@ export class SolicitudesCarnetRepository {
         {
           idSolicitud,
           usuarioRevisor,
-          estado: cerrar ? EstadoSolicitudCarnet.CERRADA : estadoFinal,
-          cerrar: cerrar ? 1 : 0,
+          estado: todosAprobados ? EstadoSolicitudCarnet.CERRADA : estadoFinal,
+          cerrar: todosAprobados ? 1 : 0,
         },
       );
       await aplicarCambios();
@@ -661,16 +660,17 @@ export class SolicitudesCarnetRepository {
 
   async aceptarParcial(idSolicitud: number, usuario: string): Promise<void> {
     await this.asegurarCamposRevision();
+    await this.asegurarEstadoCerrada();
     const filas = await this.sqlServer.ejecutar(
       `UPDATE ${TABLA_SOLICITUD}
-      SET estado=@aprobada, fecha_cierre=SYSDATETIME(), usuario_cierre=@usuario, motivo_cierre='SOLICITANTE',
+      SET estado=@cerrada, fecha_cierre=SYSDATETIME(), usuario_cierre=@usuario, motivo_cierre='SOLICITANTE',
           fecha_limite_aceptacion=NULL
       OUTPUT INSERTED.id_solicitud
       WHERE id_solicitud=@idSolicitud AND LOWER(usuario_solicitante)=LOWER(@usuario) AND estado=@parcial`,
       {
         idSolicitud,
         usuario,
-        aprobada: EstadoSolicitudCarnet.APROBADA,
+        cerrada: EstadoSolicitudCarnet.CERRADA,
         parcial: EstadoSolicitudCarnet.APROBADA_PARCIAL,
       },
     );
@@ -700,20 +700,19 @@ export class SolicitudesCarnetRepository {
       `UPDATE ${TABLA_SOLICITUD}
        SET estado=@cerrada, fecha_cierre=SYSDATETIME(), usuario_cierre=@usuario, motivo_cierre='MANUAL'
        OUTPUT INSERTED.id_solicitud
-       WHERE id_solicitud=@idSolicitud AND estado IN (@aprobada, @parcial, @rechazada)`,
+       WHERE id_solicitud=@idSolicitud AND estado IN (@aprobada, @rechazada)`,
       {
         idSolicitud,
         usuario,
         cerrada: EstadoSolicitudCarnet.CERRADA,
         aprobada: EstadoSolicitudCarnet.APROBADA,
-        parcial: EstadoSolicitudCarnet.APROBADA_PARCIAL,
         rechazada: EstadoSolicitudCarnet.RECHAZADA,
       },
     );
     if (!filas.length)
       throw new ExcepcionNegocio(
         CodigosError.SOLICITUD_ESTADO_INVALIDO,
-        'Solo se puede cerrar una solicitud revisada que siga abierta.',
+        'Solo se pueden cerrar manualmente solicitudes aprobadas en su totalidad o rechazadas.',
         409,
       );
   }

@@ -158,6 +158,7 @@ export class SolicitudesCarnetController {
   @Patch(':idSolicitud/aceptacion')
   @UseGuards(RequiereModuloGuard)
   @RequiereModulo(MODULO_SOLICITUDES_CARNET)
+  @ApiOperation({ summary: 'El solicitante acepta el resultado parcial y cierra el folio.' })
   aceptarParcial(
     @Param('idSolicitud', ParseIntPipe) idSolicitud: number,
     @UsuarioActual() usuario: UsuarioJwtInterface,
@@ -168,7 +169,7 @@ export class SolicitudesCarnetController {
   @Patch(':idSolicitud/cierre')
   @UseGuards(RequiereModuloGuard)
   @RequiereModulo(MODULO_SEGUIMIENTO_SOLICITUDES_CARNET)
-  @ApiOperation({ summary: 'Cierra una solicitud revisada. Solo quien da seguimiento.' })
+  @ApiOperation({ summary: 'Cierra una solicitud aprobada en su totalidad o rechazada desde Seguimiento.' })
   cerrar(
     @Param('idSolicitud', ParseIntPipe) idSolicitud: number,
     @UsuarioActual() usuario: UsuarioJwtInterface,

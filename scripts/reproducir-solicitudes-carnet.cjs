@@ -36,11 +36,14 @@ async function peticion(ruta, metodo = 'GET', cuerpo, codigo = 200) {
   asegurar(respuesta.status === codigo, `${metodo} ${ruta}: HTTP ${respuesta.status}; ${datos.mensaje ?? 'respuesta inesperada'}`);
   return datos;
 }
-async function excel(ids, cantidad) {
+async function excel(ids, cantidad, operacion = 'asignacion') {
   const libro = new Workbook();
   const hoja = libro.addWorksheet('Solicitud');
-  hoja.addRow(['ID POSICIÓN', 'ID INFORME', 'FRECUENCIA DE USO']);
-  for (let n = 0; n < (cantidad ?? ids.length); n++) hoja.addRow([posicion, ids[n % ids.length], null]);
+  const asignar = operacion === 'asignacion';
+  hoja.addRow(['ID POSICIÓN', 'ID INFORME', ...(asignar ? ['FRECUENCIA DE USO', 'ESTATUS INSTALACION'] : [])]);
+  for (let n = 0; n < (cantidad ?? ids.length); n++) {
+    hoja.addRow([posicion, ids[n % ids.length], ...(asignar ? ['Diario', 'INSTALADO'] : [])]);
+  }
   return Buffer.from(await libro.xlsx.writeBuffer());
 }
 async function estadoReal() {
@@ -55,7 +58,7 @@ async function comprobarAsignaciones(esperadas, nombre) {
   evidencia(nombre, { posicion, ...real });
 }
 async function crear(operacion, escenario, ids = informes, anterior, codigo = 201) {
-  const archivo = await excel(ids);
+  const archivo = await excel(ids, undefined, operacion);
   const datos = new FormData();
   datos.set('operacion', operacion);
   datos.set('comentario', `${marca} - ${escenario}`);
@@ -83,9 +86,11 @@ async function revisar(solicitud, aprobadas, estado, comentario = 'Revisión con
   const resultado = await peticion(`/solicitudes-carnet/versiones/${solicitud.idVersion}/revision`, 'PATCH', { filasAprobadas: aprobadas, comentario: `${marca} - ${comentario}` });
   asegurar(resultado.estado === estado, `Estado de revisión esperado: ${estado}`);
   const detalle = await peticion(`/solicitudes-carnet/${solicitud.idSolicitud}`);
-  asegurar(detalle.estado === estado, 'El estado de cabecera no coincide');
-  asegurar(estado === 'APROBADA_PARCIAL' ? detalle.fechaCierre === null : !!detalle.fechaCierre, 'Fecha de cierre incorrecta');
+  const cerrada = estado === 'APROBADA';
+  asegurar(detalle.estado === (cerrada ? 'CERRADA' : estado), 'El estado de cabecera no coincide');
+  asegurar(!!detalle.fechaCierre === cerrada && !detalle.fechaLimiteAceptacion, 'Fecha de cierre incorrecta');
   const version = detalle.versiones.find(v => v.idVersion === solicitud.idVersion);
+  asegurar(version.estado === estado, 'La versión debe conservar el resultado de la revisión');
   asegurar(version.filas.every(f => f.estado === (aprobadas.includes(f.idFila) ? 'APROBADA' : 'NO_APROBADA')), 'Estados de las filas incorrectos');
   evidencia('REVISION', { idSolicitud: solicitud.idSolicitud, idVersion: solicitud.idVersion, estado, fechaCierre: detalle.fechaCierre, filas: version.filas.map(f => ({ informe: f.idInforme, estado: f.estado })) });
   return detalle;
@@ -104,7 +109,7 @@ async function comprobarLimites() {
   }
   const filas = Array.from({ length: 2000 }, (_, indice) => ({ fila: indice + 2, idPosicion: 'identificador-invalido-para-validacion', idInforme: 'identificador-invalido-para-validacion', frecuencia: null }));
   const resultado = await peticion('/carga-masiva/procesar', 'POST', { operacion: 'asignacion', filas }, 400);
-  asegurar(resultado.mensaje.includes('identificadores inválidos'), 'El lote JSON no llegó al procesador');
+  asegurar(resultado.mensaje.includes('Revisa los datos de la plantilla'), 'El lote JSON no llegó al procesador');
   evidencia('JSON_2000_SIN_ERROR_413', { bytes: Buffer.byteLength(JSON.stringify(filas)), mensaje: resultado.mensaje });
 }
 async function comprobarExcepciones() {
@@ -147,10 +152,10 @@ async function ejecutar() {
     await peticion(`/solicitudes-carnet/versiones/${rechazoAlta.idVersion}/revision`, 'PATCH', { filasAprobadas: [] }, 400);
     evidencia('RECHAZO_EXIGE_COMENTARIO', { idVersion: rechazoAlta.idVersion });
     await revisar(rechazoAlta, [], 'RECHAZADA', 'Rechazo de prueba: documentación insuficiente');
-    await crear('asignacion', 'no-reabrir-rechazada', informes, rechazoAlta.idSolicitud, 409);
+    await crear('eliminacion', 'no-cambiar-operacion', informes, rechazoAlta.idSolicitud, 400);
     await comprobarAsignaciones([], 'RECHAZO_ALTA_SIN_CAMBIOS');
 
-    const alta = await crear('asignacion', 'alta-aprobada');
+    const alta = await crear('asignacion', 'alta-reabierta', informes, rechazoAlta.idSolicitud);
     await revisar(alta, todas(alta), 'APROBADA');
     await comprobarAsignaciones(informes, 'ALTA_TOTAL_APLICADA');
     await peticion(`/solicitudes-carnet/versiones/${alta.idVersion}/revision`, 'PATCH', { filasAprobadas: todas(alta) }, 409);
@@ -158,25 +163,26 @@ async function ejecutar() {
 
     const rechazoBaja = await crear('eliminacion', 'baja-rechazada');
     await revisar(rechazoBaja, [], 'RECHAZADA', 'Rechazo de prueba: informes aún requeridos');
-    await crear('eliminacion', 'no-reabrir-rechazada', informes, rechazoBaja.idSolicitud, 409);
+    await crear('asignacion', 'no-cambiar-operacion', informes, rechazoBaja.idSolicitud, 400);
     await comprobarAsignaciones(informes, 'RECHAZO_BAJA_SIN_CAMBIOS');
 
-    const bajaParcial = await crear('eliminacion', 'baja-parcial');
+    const bajaParcial = await crear('eliminacion', 'baja-parcial', informes, rechazoBaja.idSolicitud);
     await revisar(bajaParcial, [bajaParcial.version.filas[0].idFila], 'APROBADA_PARCIAL');
     await comprobarAsignaciones([2], 'BAJA_PARCIAL_SOLO_INFORME_1');
-    await crear('asignacion', 'no-cambiar-operacion', [2], bajaParcial.idSolicitud, 400);
-    const bajaV2 = await crear('eliminacion', 'baja-parcial-version-2', [2], bajaParcial.idSolicitud);
-    const bajaCompleta = await revisar(bajaV2, todas(bajaV2), 'APROBADA');
-    asegurar(bajaCompleta.versiones.length === 2 && bajaCompleta.versiones[0].estado === 'APROBADA_PARCIAL', 'No se conservó el tracking de baja');
-    await comprobarAsignaciones([], 'BAJA_VERSION_2_CERRADA');
+    const bajaRestante = await crear('eliminacion', 'baja-restante', [2], bajaParcial.idSolicitud);
+    asegurar(bajaRestante.idSolicitud === bajaParcial.idSolicitud, 'Debe conservar el folio');
+    await revisar(bajaRestante, todas(bajaRestante), 'APROBADA');
+    await comprobarAsignaciones([], 'BAJA_RESTANTE_CERRADA');
 
     const altaParcial = await crear('asignacion', 'alta-parcial');
     await revisar(altaParcial, [altaParcial.version.filas[0].idFila], 'APROBADA_PARCIAL');
     await comprobarAsignaciones([1], 'ALTA_PARCIAL_SOLO_INFORME_1');
-    const altaV2 = await crear('asignacion', 'alta-parcial-version-2', [2], altaParcial.idSolicitud);
-    const altaCompleta = await revisar(altaV2, todas(altaV2), 'APROBADA');
-    asegurar(altaCompleta.versiones.length === 2 && altaCompleta.versiones[0].estado === 'APROBADA_PARCIAL', 'No se conservó el tracking de alta');
-    await comprobarAsignaciones(informes, 'ALTA_VERSION_2_CERRADA');
+    const aceptada = await peticion(`/solicitudes-carnet/${altaParcial.idSolicitud}/aceptacion`, 'PATCH', {});
+    asegurar(aceptada.estado === 'CERRADA', 'El solicitante debe cerrar el folio al aceptar');
+    await crear('asignacion', 'no-reabrir-aceptada', [2], altaParcial.idSolicitud, 409);
+    const altaRestante = await crear('asignacion', 'alta-restante', [2]);
+    await revisar(altaRestante, todas(altaRestante), 'APROBADA');
+    await comprobarAsignaciones(informes, 'ALTA_RESTANTE_CERRADA');
 
     const baja = await crear('eliminacion', 'baja-aprobada');
     await revisar(baja, todas(baja), 'APROBADA');

@@ -84,7 +84,7 @@ export class NotificacionesSolicitudesService {
         reabierta: 'Solicitud reabierta',
         'nueva-version': 'Nueva versión de solicitud',
         aprobada: 'Solicitud aprobada',
-        parcial: 'Solicitud aprobada parcialmente y cerrada',
+        parcial: 'Solicitud aprobada parcialmente',
         rechazada: 'Solicitud rechazada',
       };
       const asunto = `${titulos[datos.evento]} #${datos.idSolicitud} | Carnet`;
@@ -99,9 +99,11 @@ export class NotificacionesSolicitudesService {
               `${datos.evento === 'rechazada' ? 'Motivo del rechazo' : 'Comentario'}: ${datos.comentario}`,
             ]
           : []),
-        revisores
-          ? 'Consulta la solicitud en Seguimiento.'
-          : 'Consulta el detalle en Mis solicitudes.',
+        datos.evento === 'parcial'
+          ? 'En Mis solicitudes puedes reabrir el folio para corregir las filas no aprobadas o elegir «Aceptar y cerrar».'
+          : revisores
+            ? 'Consulta la solicitud en Seguimiento.'
+            : 'Consulta el detalle en Mis solicitudes.',
       ];
       const texto = `SuKarne | Carnet\n\n${asunto}\n\n${lineas.join('\n\n')}`;
       const html = `<div style="font-family:Arial,sans-serif;max-width:680px;margin:auto;color:#263244">
